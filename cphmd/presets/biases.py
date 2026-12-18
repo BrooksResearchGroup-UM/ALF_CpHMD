@@ -8,6 +8,8 @@ Updated 2026-04-07 from 1_biasing study (pentapeptide ALF, 280 configs,
 octahedral crystal). Biases selected by best-scoring iteration per config
 (score = avg_population - 10 * population_imbalance, strict threshold 0.97).
 
+The pme_ex_vswitch_sca_nh Cys and Arg entries use the selections documented below.
+
 Config naming: {elec}_{vdw}_{restraint}_{hydrogen}
   elec: pme_ex, pme_nn, pme_on, fshift, fswitch
   vdw: vswitch, vfswitch
@@ -394,17 +396,19 @@ PRESET_CONFIGS: dict[str, ConfigParams] = {
             "x": [-3.346, -3.654],
             "s": [-2.244, -2.059],
         },
+        # Peptide test 118 (ALF step 119), fitted pKa 8.52 against 8.55.
         "CYS": {
-            "lam": [0.000, -82.109],
-            "c": [-86.808],
-            "x": [2.284, 3.419],
-            "s": [-3.210, -3.720],
+            "lam": [0.00000, -82.41743],
+            "c": [-85.51939],
+            "x": [2.55467, 2.69206],
+            "s": [-2.99374, -3.16364],
         },
+        # ALF iteration 115 (step 116), selected by pooled state populations.
         "ARG": {
-            "lam": [0.000, 113.889, 113.816],
-            "c": [-333.991, -334.057, -225.406],
-            "x": [-2.790, -2.854, -4.453, -3.780, -4.448, -3.616],
-            "s": [-2.856, -2.845, -3.048, -3.065, -3.095, -3.084],
+            "lam": [0.00000, 113.62725, 113.60990],
+            "c": [-334.83504, -334.69843, -226.37440],
+            "x": [-2.77873, -2.85401, -4.37121, -3.49763, -4.32226, -3.44403],
+            "s": [-2.81857, -2.77127, -2.83723, -3.05524, -2.84973, -3.05004],
         },
     },
     # =========================================================================
@@ -1934,49 +1938,22 @@ def write_preset_variables(
     s = params["s"]
 
     nsubs = len(lam)
-    is_3state = nsubs == 3
-
+    states = range(1, nsubs + 1)
+    pairs = [(i, j) for i in states for j in states if i != j]
     lines = [
         f"* Preset variables for {residue} ({config or DEFAULT_CONFIG})",
         "*",
         "",
     ]
 
-    # Lambda terms
-    for i, val in enumerate(lam, 1):
-        lines.append(f"set lams1s{i} = {val:10.3f}")
-
-    # C terms (quadratic coupling)
-    if is_3state:
-        lines.append(f"set cs1s1s1s2 = {c[0]:10.3f}")
-        lines.append(f"set cs1s1s1s3 = {c[1]:10.3f}")
-        lines.append(f"set cs1s2s1s3 = {c[2]:10.3f}")
-    else:
-        lines.append(f"set cs1s1s1s2 = {c[0]:10.3f}")
-
-    # X terms (cross)
-    if is_3state:
-        lines.append(f"set xs1s1s1s2 = {x[0]:10.3f}")
-        lines.append(f"set xs1s1s1s3 = {x[1]:10.3f}")
-        lines.append(f"set xs1s2s1s1 = {x[2]:10.3f}")
-        lines.append(f"set xs1s2s1s3 = {x[3]:10.3f}")
-        lines.append(f"set xs1s3s1s1 = {x[4]:10.3f}")
-        lines.append(f"set xs1s3s1s2 = {x[5]:10.3f}")
-    else:
-        lines.append(f"set xs1s1s1s2 = {x[0]:10.3f}")
-        lines.append(f"set xs1s2s1s1 = {x[1]:10.3f}")
-
-    # S terms (shift)
-    if is_3state:
-        lines.append(f"set ss1s1s1s2 = {s[0]:10.3f}")
-        lines.append(f"set ss1s1s1s3 = {s[1]:10.3f}")
-        lines.append(f"set ss1s2s1s1 = {s[2]:10.3f}")
-        lines.append(f"set ss1s2s1s3 = {s[3]:10.3f}")
-        lines.append(f"set ss1s3s1s1 = {s[4]:10.3f}")
-        lines.append(f"set ss1s3s1s2 = {s[5]:10.3f}")
-    else:
-        lines.append(f"set ss1s1s1s2 = {s[0]:10.3f}")
-        lines.append(f"set ss1s2s1s1 = {s[1]:10.3f}")
+    # Keep five-decimal ALF coefficients intact when exporting a fitted preset.
+    precision = 5 if any(v != round(v, 3) for v in lam + c + x + s) else 3
+    for i, value in enumerate(lam, 1):
+        lines.append(f"set lams1s{i} = {value:10.{precision}f}")
+    for term, values in (("c", c), ("x", x), ("s", s)):
+        indices = [(i, j) for i, j in pairs if i < j] if term == "c" else pairs
+        for k, (i, j) in enumerate(indices):
+            lines.append(f"set {term}s1s{i}s1s{j} = {values[k]:10.{precision}f}")
 
     # Metadata
     lines.extend([
@@ -1985,7 +1962,7 @@ def write_preset_variables(
         "set nnodes = 1",
         f"set nreps = {nreps}",
         "set ncentral = 0",
-        "set nblocks = 3",
+        f"set nblocks = {nsubs}",
         "set nsites = 1",
         f"set nsubs1 = {nsubs}",
         f"set temp = {temp}",
